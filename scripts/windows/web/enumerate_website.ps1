@@ -27,6 +27,7 @@ if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$uri) -or
 }
 
 $script:requestCount = 0
+Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
 $handler = [System.Net.Http.HttpClientHandler]::new()
 $handler.AllowAutoRedirect = $true
 $script:client = [System.Net.Http.HttpClient]::new($handler)
