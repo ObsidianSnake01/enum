@@ -6,10 +6,10 @@ IFS=$'\n\t'
 script=$1
 shift
 case $script in
-  NetBIOS) ps_script=NetBIOS.ps1 ;;
-  SNMP) ps_script=SNMP.ps1 ;;
-  enumerate_machine) ps_script=enumerate_machine.ps1 ;;
-  enumerate_website) ps_script=enumerate_website.ps1 ;;
+  NetBIOS) ps_script=network/NetBIOS.ps1 ;;
+  SNMP) ps_script=network/SNMP.ps1 ;;
+  enumerate_machine) ps_script=local/enumerate_machine.ps1 ;;
+  enumerate_website) ps_script=web/enumerate_website.ps1 ;;
   *) printf 'Unknown script: %s\n' "$script" >&2; exit 2 ;;
 esac
 
@@ -19,6 +19,11 @@ while (( $# )); do
     -h|--help) ps_args+=(-Help) ;;
     --timeout) (( $# >= 2 )) || { printf '%s\n' '--timeout needs a value' >&2; exit 2; }; ps_args+=(-TimeoutSeconds "$2"); shift ;;
     --version) (( $# >= 2 )) || { printf '%s\n' '--version needs a value' >&2; exit 2; }; ps_args+=(-Version "$2"); shift ;;
+    --mode) (( $# >= 2 )) || { printf '%s\n' '--mode needs a value' >&2; exit 2; }; ps_args+=(-Mode "$2"); shift ;;
+    --max-pages) (( $# >= 2 )) || { printf '%s\n' '--max-pages needs a value' >&2; exit 2; }; ps_args+=(-MaxPages "$2"); shift ;;
+    --max-requests) (( $# >= 2 )) || { printf '%s\n' '--max-requests needs a value' >&2; exit 2; }; ps_args+=(-MaxRequests "$2"); shift ;;
+    --report-path) (( $# >= 2 )) || { printf '%s\n' '--report-path needs a value' >&2; exit 2; }; ps_args+=(-ReportPath "$2"); shift ;;
+    --compare-to) (( $# >= 2 )) || { printf '%s\n' '--compare-to needs a value' >&2; exit 2; }; ps_args+=(-CompareTo "$2"); shift ;;
     --no-path-checks) ps_args+=(-NoPathChecks) ;;
     --username) printf '%s\n' 'Windows uses the current Windows account for SMB. Connect to the host first if different credentials are needed.' >&2; exit 2 ;;
     --) shift; ps_args+=("$@"); break ;;
