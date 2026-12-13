@@ -25,7 +25,7 @@ API_RE = re.compile(r"/(?:api/|graphql(?:/|\b)|v\d+/)[^\s<>\"']+", re.I)
 SECURITY_HEADERS = (
     "server", "content-security-policy", "strict-transport-security",
     "x-content-type-options", "x-frame-options", "referrer-policy",
-    "permissions-policy",
+    "permissions-policy", "cache-control", "x-robots-tag",
 )
 
 
@@ -40,6 +40,25 @@ def same_origin(left: str, right: str) -> bool:
         scheme = parts.scheme.lower()
         return scheme, (parts.hostname or "").lower(), parts.port or (80 if scheme == "http" else 443)
     return origin(a) == origin(b)
+
+
+def summarize_cookies(values: list[str]) -> list[dict]:
+    result = []
+    for value in values:
+        parts = [part.strip() for part in value.split(";")]
+        name = parts[0].split("=", 1)[0].strip() if parts else ""
+        attrs = {}
+        for part in parts[1:]:
+            key, separator, item = part.partition("=")
+            attrs[key.strip().lower()] = item.strip() if separator else True
+        result.append({
+            "name": name,
+            "secure": "secure" in attrs,
+            "httpOnly": "httponly" in attrs,
+            "sameSite": attrs.get("samesite", ""),
+            "partitioned": "partitioned" in attrs,
+        })
+    return result
 
 
 class PageParser(HTMLParser):
@@ -93,12 +112,14 @@ class Scanner:
         with response:
             body = response.read(limit or 0) if limit else b""
             headers = {name: response.headers.get(name) for name in SECURITY_HEADERS if response.headers.get(name)}
+            cookies = summarize_cookies(response.headers.get_all("Set-Cookie", []))
             return {
                 "status": int(response.status),
                 "reason": getattr(response, "reason", ""),
                 "url": clean_url(response.geturl()),
                 "contentType": response.headers.get_content_type(),
                 "headers": headers,
+                "cookies": cookies,
                 "body": body.decode(response.headers.get_content_charset() or "utf-8", "replace"),
             }
 
@@ -146,7 +167,12 @@ class Scanner:
                 parser = PageParser()
                 parser.feed(page.get("body", ""))
                 final_url = clean_url(page.get("url", page_url))
-                pages.append({"url": final_url, "status": page.get("status"), "title": parser.title.strip(), "linkCount": 0, "formCount": len(parser.forms)})
+                pages.append({
+                    "url": final_url, "status": page.get("status"), "title": parser.title.strip(),
+                    "linkCount": 0, "formCount": len(parser.forms),
+                    "contentType": page.get("contentType", ""),
+                    "headers": page.get("headers", {}), "cookies": page.get("cookies", []),
+                })
                 for raw in parser.links:
                     candidate = urldefrag(urljoin(final_url, html.unescape(raw)))[0]
                     if "?" in candidate or not same_origin(self.url, candidate):

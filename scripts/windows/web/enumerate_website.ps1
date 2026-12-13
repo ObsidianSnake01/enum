@@ -39,6 +39,31 @@ function Get-HeaderValue($Response, [string]$Name) {
     if ($Response.Content.Headers.Contains($Name)) { return ($Response.Content.Headers.GetValues($Name) -join ', ') }
     return $null
 }
+function Get-CookieSummary($Response) {
+    $values = $null
+    $summary = @()
+    if ($Response.Headers.TryGetValues('Set-Cookie', [ref]$values)) {
+        foreach ($value in $values) {
+            $parts = @($value -split ';' | ForEach-Object { $_.Trim() })
+            $name = if ($parts.Count -gt 0) { ($parts[0] -split '=', 2)[0].Trim() } else { '' }
+            $attributes = @{}
+            foreach ($part in ($parts | Select-Object -Skip 1)) {
+                $attributeParts = $part -split '=', 2
+                $attribute = $attributeParts[0].Trim().ToLowerInvariant()
+                if ($attribute) { $attributes[$attribute] = $true }
+                if ($attribute -eq 'samesite' -and $attributeParts.Count -gt 1) { $attributes[$attribute] = $attributeParts[1].Trim() }
+            }
+            $summary += [pscustomobject]@{
+                name = $name
+                secure = $attributes.ContainsKey('secure')
+                httpOnly = $attributes.ContainsKey('httponly')
+                sameSite = if ($attributes.ContainsKey('samesite')) { $attributes['samesite'] } else { '' }
+                partitioned = $attributes.ContainsKey('partitioned')
+            }
+        }
+    }
+    return ,$summary
+}
 function Invoke-WebsiteGet([Uri]$RequestUri, [int]$BodyLimit = 0) {
     if ($script:requestCount -ge $MaxRequests) { return $null }
     $script:requestCount++
@@ -69,7 +94,10 @@ function Invoke-WebsiteGet([Uri]$RequestUri, [int]$BodyLimit = 0) {
                 xFrameOptions = Get-HeaderValue $response 'X-Frame-Options'
                 referrerPolicy = Get-HeaderValue $response 'Referrer-Policy'
                 permissionsPolicy = Get-HeaderValue $response 'Permissions-Policy'
+                cacheControl = Get-HeaderValue $response 'Cache-Control'
+                xRobotsTag = Get-HeaderValue $response 'X-Robots-Tag'
             }
+            cookies = @(Get-CookieSummary $response)
             body = $body
         }
     } catch {
@@ -171,7 +199,19 @@ $report = [ordered]@{
 }
 $sitemapCandidates = [Collections.Generic.List[Uri]]::new()
 try {
-    try { $report.dnsAddresses = @([Net.Dns]::GetHostAddresses($uri.DnsSafeHost) | ForEach-Object IPAddressToString | Sort-Object -Unique) } catch { }
+    try {
+        $resolved = @()
+        if (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue) {
+            foreach ($recordType in @('A','AAAA')) {
+                try {
+                    $resolved += @(Resolve-DnsName -Name $uri.DnsSafeHost -Type $recordType -DnsOnly -ErrorAction Stop |
+                        Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress })
+                } catch { }
+            }
+        }
+        if (-not $resolved.Count) { $resolved = @([Net.Dns]::GetHostAddresses($uri.DnsSafeHost) | ForEach-Object IPAddressToString) }
+        $report.dnsAddresses = @($resolved | Sort-Object -Unique)
+    } catch { }
     $bodyLimit = if ($Mode -eq 'quick') { 0 } else { 1048576 }
     $root = Invoke-WebsiteGet -RequestUri $uri -BodyLimit $bodyLimit
     if ($root) { $report.rootResponse = $root | Select-Object * -ExcludeProperty body }
@@ -231,7 +271,11 @@ try {
             if ($pageResult.contentType -notmatch 'html|xhtml') { continue }
             $pageUriFinal = [Uri]$pageResult.url
             $parsed = Get-PageMetadata -Body $pageResult.body -BaseUri $pageUriFinal
-            $report.pages += [pscustomobject]@{ url=$pageResult.url; status=$pageResult.status; title=$parsed.title; linkCount=$parsed.sameOriginLinks.Count; formCount=$parsed.forms.Count }
+            $report.pages += [pscustomobject]@{
+                url=$pageResult.url; status=$pageResult.status; title=$parsed.title
+                linkCount=$parsed.sameOriginLinks.Count; formCount=$parsed.forms.Count
+                contentType=$pageResult.contentType; headers=$pageResult.headers; cookies=$pageResult.cookies
+            }
             $report.forms += @($parsed.forms | ForEach-Object { [pscustomobject]@{ page=$pageResult.url; id=$_.id; name=$_.name; method=$_.method; action=$_.action; enctype=$_.enctype } })
             $report.scriptAssets += @($parsed.scriptAssets)
             $report.apiPaths += @($parsed.apiPaths)

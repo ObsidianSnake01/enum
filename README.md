@@ -6,7 +6,7 @@ Enum is a small set of read-only scripts for collecting useful technical details
 
 - Local machine inventory for Windows and Linux.
 - SMB and SNMP inventory for network hosts you are allowed to check.
-- Website checks for DNS, HTTP and TLS details, public metadata files, and a bounded same-site page crawl.
+- Website checks for IPv4 and IPv6 DNS answers, HTTP and TLS details, public metadata files, and a bounded same-site page crawl. Reports include additional response headers and cookie security attributes without cookie values.
 - JSON or CSV reports, with JSON comparison support in the Windows inventory scripts and website tools.
 - An optional local report writer that can turn a JSON inventory into a clear Markdown summary and an HTML page with simple charts.
 
@@ -38,6 +38,10 @@ bash enumerate_website.sh https://example.com --mode full --report-path website.
 ```
 
 The website modes are `quick`, `full`, and `active`. Full mode follows same-site links up to the configured page and request limits. Active mode also checks a small fixed set of TCP ports on the target site.
+
+## Coverage and scope
+
+Enum keeps passive discovery separate from checks that contact the target. Its website report records the source and response evidence so another tool can review it without repeating the crawl. The design uses guidance from the [OWASP Web Security Testing Guide](https://owasp.org/www-project-web-security-testing-guide/) and ideas seen in [OWASP Amass](https://github.com/owasp-amass/amass) and [ProjectDiscovery httpx](https://github.com/projectdiscovery/httpx), such as asset mapping and structured host, address, TLS, and HTTP results. Enum does not copy or bundle their code. Any optional integrations must preserve the selected target scope and show what network activity they will perform.
 
 ## Run on Windows
 
